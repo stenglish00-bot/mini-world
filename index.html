@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="미니승승">
+<meta name="theme-color" content="#fff4f7">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
+<title>미니 승승월드</title>
+<style>
+:root{color-scheme:light;--bg:#fff4f7;--card:#fff;--line:#f8d3de;--soft:#ffe6ee;--pink:#ee5f8c;--deep:#b83e68;--ink:#6e5862;--mute:#b493a0;--yellow:#fce38a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;padding:env(safe-area-inset-top) 12px calc(84px + env(safe-area-inset-bottom))}
+main{max-width:480px;margin:0 auto}
+h1{font-size:18px;color:var(--deep);text-align:center;margin:12px 0}
+h2{font-size:15px;color:var(--deep);margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:14px;margin-bottom:10px}
+button{border:0;background:var(--soft);color:var(--deep);border-radius:14px;padding:9px 13px;font:inherit;font-size:14px}
+button.on{background:var(--pink);color:#fff}
+input,textarea,select{width:100%;font:inherit;font-size:16px;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:9px;background:#fff}
+textarea{resize:none;overflow:hidden;min-height:78px}
+.row{display:flex;gap:6px;align-items:center}.row>.grow{flex:1;min-width:0}
+.wrap{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.date{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.date input{width:auto;border:0;background:none;text-align:center;color:var(--deep);font-weight:700}
+.item{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0}
+.item:last-child{border:0}.item .grow{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word}
+.item input[type=checkbox]{width:22px;height:22px;accent-color:var(--pink)}
+.done .grow{color:var(--mute);text-decoration:line-through}
+small,.hint{color:var(--mute);font-size:12px}.hint{text-align:center;margin:8px 0}
+.big{font-size:26px;font-weight:700;color:var(--deep);text-align:center}
+nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:center;gap:4px;padding:8px 6px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;max-width:96px;background:none;color:var(--mute);font-size:13px}nav button.on{background:var(--pink);color:#fff}
+pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:8px 0 0}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--deep);color:#fff;border-radius:14px;padding:6px 14px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
+</style></head><body>
+<main id="main"></main>
+<nav id="nav"></nav>
+<div id="toast"></div>
+<script>
+(() => {
+const KEY = 'mini-world';
+let S = { docs: {}, edited: {} };
+try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')) } catch (e) {}
+const TABS = [['today', '오늘'], ['diary', '일기'], ['money', '돈'], ['body', '몸'], ['box', '보관함']];
+const CATS = ['식비', '카페', '교통', '쇼핑', '생활', '일', '취미', '고양이', '기타'];
+const FACE = ['😊 괜찮아', '🙂 살짝', '😣 아파', '😖 많이', '😭 아주'];
+const KINDS = [['diary', '일기', k => k.startsWith('j-')], ['think', '생각', k => k.startsWith('m-')], ['review', '회고', k => k.startsWith('r-')], ['book', '독후감', k => k.startsWith('b-')], ['food', '레시피', k => k.startsWith('f-')], ['etc', '메모', k => k.startsWith('h-')]];
+const pad = n => String(n).padStart(2, '0');
+const key = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const today = () => key(new Date());
+const date = k => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10));
+const add = (k, n) => { const d = date(k); d.setDate(d.getDate() + n); return key(d) };
+const md = k => +k.slice(5, 7) + '/' + +k.slice(8, 10);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const won = n => Number(n || 0).toLocaleString('ko-KR') + '원';
+let tab = 'today', sel = today(), kind = 'diary', query = '', open = '';
+
+const h = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids.flat().filter(x => x !== null && x !== undefined && x !== false)); return n };
+const btn = (text, onclick, cls) => h('button', { type: 'button', textContent: text, onclick, className: cls || '' });
+const card = (title, ...kids) => h('section', { className: 'card' }, title ? h('h2', { textContent: title }) : null, ...kids);
+function toast(t) { const n = document.getElementById('toast'); n.textContent = t; n.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => n.style.opacity = 0, 1400) }
+function store() { try { localStorage.setItem(KEY, JSON.stringify(S)); return true } catch (e) { alert('저장 공간을 비우면 저장돼요. 먼저 내보내기를 눌러 볼까?'); return false } }
+const doc = id => S.docs[id] || {};
+function change(id, fn) { const d = JSON.parse(JSON.stringify(doc(id))); fn(d); S.docs[id] = d; S.edited[id] = Date.now(); if (store()) toast('저장됐어 ♡') }
+const day = k => doc('d-' + k);
+const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px' };
+const area = (value, placeholder, onsave) => h('textarea', { value: value || '', placeholder, oninput: e => grow(e.target), onchange: e => onsave(e.target.value) });
+
+function dateBar() {
+  return h('div', { className: 'date' }, btn('‹', () => { sel = add(sel, -1); draw() }),
+    h('input', { type: 'date', value: sel, onchange: e => { if (e.target.value) { sel = e.target.value; draw() } } }),
+    btn('›', () => { sel = add(sel, 1); draw() }));
+}
+function todayView() {
+  const d = day(sel), done = d.done || {};
+  const doneBefore = id => Object.keys(S.docs).some(k => k.startsWith('d-') && k.slice(2) < sel && (S.docs[k].done || {})['k:' + id]);
+  const tasks = (doc('plan').tasks || []).filter(t => sel >= t.from && !doneBefore(t.id)).map(t => ({ k: 'k:' + t.id, name: t.name }));
+  const todos = (d.todos || []).map(t => ({ k: 't:' + t.id, name: t.name }));
+  const all = [...todos, ...tasks];
+  const line = x => h('label', { className: 'item' + (done[x.k] ? ' done' : '') },
+    h('input', { type: 'checkbox', checked: !!done[x.k], onchange: e => { change('d-' + sel, n => { n.done = n.done || {}; if (e.target.checked) n.done[x.k] = true; else delete n.done[x.k] }); draw() } }),
+    h('span', { className: 'grow', textContent: x.name }));
+  const input = h('input', { placeholder: '할 일 적어볼까?', className: 'grow' });
+  const put = () => { const v = input.value.trim(); if (!v) return; change('d-' + sel, n => { n.todos = [...(n.todos || []), { id: uid(), name: v }] }); draw() };
+  input.onkeydown = e => { if (e.key === 'Enter') put() };
+  return [dateBar(), card('할 일', all.length ? all.map(line) : h('p', { className: 'hint', textContent: '첫 할 일을 기다려 ♡' }), h('div', { className: 'row' }, input, btn('적기', put, 'on')))];
+}
+function diaryView() {
+  const d = day(sel);
+  return [dateBar(),
+    card('오늘의 일기', area(d.note, '오늘 어땠어?', v => change('d-' + sel, n => { n.note = v }))),
+    card('감사한 일', area((d.thanks || []).join('\n'), '한 줄에 하나씩 적어볼까?', v => change('d-' + sel, n => { n.thanks = v.split('\n').map(x => x.trim()).filter(Boolean) }))),
+    card('기분 점수', h('input', { type: 'number', inputMode: 'numeric', min: 0, max: 100, value: d.mood || '', placeholder: '0 ~ 100', onchange: e => change('d-' + sel, n => { n.mood = +e.target.value }) })),
+    h('p', { className: 'hint', textContent: '칸 밖을 누르면 저장돼' })];
+}
+function moneyView() {
+  const list = day(sel).money || [], month = sel.slice(0, 7);
+  const sum = Object.keys(S.docs).filter(k => k.startsWith('d-' + month)).flatMap(k => S.docs[k].money || []).reduce((a, x) => a + (+x.amt || 0), 0);
+  const amt = h('input', { type: 'number', inputMode: 'numeric', placeholder: '금액' });
+  const name = h('input', { placeholder: '어디에 썼어?' });
+  const cat = h('select', null, CATS.map(c => h('option', { value: c, textContent: c })));
+  const put = () => { if (!(+amt.value > 0)) return amt.focus(); change('d-' + sel, n => { n.money = [...(n.money || []), { id: uid(), name: name.value.trim() || cat.value, amt: +amt.value, cat: cat.value }] }); draw() };
+  return [dateBar(),
+    card(+sel.slice(5, 7) + '월에 쓴 돈', h('div', { className: 'big', textContent: won(sum) })),
+    card('적기', h('div', { className: 'row' }, cat, amt), h('div', { style: 'height:6px' }), h('div', { className: 'row' }, h('div', { className: 'grow' }, name), btn('저장', put, 'on'))),
+    card(md(sel) + ' 내역', list.length ? list.map(x => h('div', { className: 'item' },
+      h('span', { className: 'grow', textContent: x.name }), h('small', { textContent: x.cat || '' }), h('b', { textContent: won(x.amt) }),
+      btn('×', () => { if (confirm(x.name + ' 기록을 지울까?')) { change('d-' + sel, n => { n.money = n.money.filter(y => y.id !== x.id) }); draw() } }))) : h('p', { className: 'hint', textContent: '첫 기록을 기다려 ♡' }))];
+}
+function bodyView() {
+  const v = Object.assign({ pain: 0, amt: '', state: [], pills: 0, memo: '' }, day(sel).period || {});
+  const save = fn => { change('d-' + sel, n => { n.period = Object.assign({ pain: 0, amt: '', state: [], pills: 0, memo: '' }, n.period || {}); fn(n.period); n.period.pill = n.period.pills > 0 }); draw() };
+  const picks = (list, on, tap) => h('div', { className: 'wrap' }, list.map(([val, label]) => btn(label, () => tap(val), on(val) ? 'on' : '')));
+  const periods = doc('plan').periods || [];
+  const mark = fn => { change('plan', p => { p.periods = fn([...(p.periods || [])]).sort((a, b) => a.s < b.s ? -1 : 1) }); draw() };
+  const start = () => { if (periods.some(r => Math.abs(date(r.s) - date(sel)) < 10 * 864e5)) return alert('이번 시작일은 이미 적혀 있어 ♡'); mark(a => [...a, { s: sel }]) };
+  const end = () => { const r = periods.filter(x => x.s <= sel).pop(); if (!r || date(sel) - date(r.s) > 14 * 864e5) return alert('먼저 시작한 날을 적어볼까?'); mark(a => a.map(x => x.s === r.s ? { s: x.s, e: sel } : x)) };
+  return [dateBar(),
+    card('몸 상태', h('p', { className: 'hint', textContent: '아픈 정도' }), picks(FACE.map((x, i) => [i + 1, x]), n => v.pain === n, n => save(p => p.pain = p.pain === n ? 0 : n)),
+      h('p', { className: 'hint', textContent: '양' }), picks(['적게', '보통', '많이'].map(x => [x, x]), a => v.amt === a, a => save(p => p.amt = p.amt === a ? '' : a)),
+      h('p', { className: 'hint', textContent: '상태' }), picks(['선홍', '진한 빨강', '갈색', '덩어리'].map(x => [x, x]), x => v.state.includes(x), x => save(p => p.state = p.state.includes(x) ? p.state.filter(y => y !== x) : [...p.state, x])),
+      h('p', { className: 'hint', textContent: '💊 진통제' }), h('div', { className: 'wrap' }, btn('−', () => save(p => p.pills = Math.max(0, p.pills - 1))), h('b', { textContent: (v.pills || 0) + '알', style: 'align-self:center;min-width:44px;text-align:center' }), btn('+', () => save(p => p.pills++))),
+      h('div', { style: 'height:8px' }), area(v.memo, '한 줄 메모 남겨볼까?', t => save(p => p.memo = t))),
+    card('생리 날짜', h('div', { className: 'wrap' }, btn('이날 시작했어', start), btn('이날 끝났어', end)),
+      [...periods].reverse().slice(0, 4).map(r => h('div', { className: 'item' }, h('span', { className: 'grow', textContent: md(r.s) + (r.e ? ' ~ ' + md(r.e) : ' 시작') }))))];
+}
+const textOf = (id, d) => {
+  if (id.startsWith('r-')) { const L = { best: '좋았던 것', learned: '배운 것', sad: '아쉬운 것', cause: '이유', next: '다음에', plan: '계획', kept: '지킨 것', keptNote: '지킨 메모', free: '자유롭게', days: '하루하루' };
+    return Object.entries(L).map(([k, label]) => { const v = [].concat(d[k] || []).filter(Boolean); return v.length ? '■ ' + label + '\n' + v.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join('\n') : '' }).filter(Boolean).join('\n\n') }
+  return String(d.text || '').replace(/<[^>]+>/g, '').replace(/^#+ /gm, '■ ');
+};
+function boxView() {
+  const match = KINDS.find(x => x[0] === kind)[2];
+  const all = Object.keys(S.docs).filter(match).map(id => ({ id, d: S.docs[id], title: S.docs[id].title || (id.startsWith('r-') ? md(id.slice(2)) + ' 회고' : '제목 없이'), when: S.docs[id].date || (id.startsWith('r-') ? id.slice(2) : '') }))
+    .sort((a, b) => b.when.localeCompare(a.when));
+  const list = h('div');
+  const paint = () => { const q = query.trim(); list.replaceChildren(...all.filter(x => !q || (x.title + textOf(x.id, x.d)).includes(q)).map(x => card('',
+    h('div', { onclick: () => { open = open === x.id ? '' : x.id; paint() } }, h('b', { textContent: x.title }), h('br'), h('small', { textContent: [x.when, x.d.author, x.d.book].filter(Boolean).join(' · ') })),
+    open === x.id ? h('pre', { textContent: textOf(x.id, x.d) }) : null))); if (!list.children.length) list.append(h('p', { className: 'hint', textContent: '기록 파일을 불러오면 여기에 모여 ♡' })) };
+  paint();
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: load });
+  return [card('내 기록 파일', h('div', { className: 'wrap' }, btn('기록 불러오기', () => file.click(), 'on'), btn('내보내기', save)), file,
+      h('p', { className: 'hint', textContent: '기록은 이 폰에만 저장돼. 가끔 내보내 두면 든든해 ♡' })),
+    h('div', { className: 'wrap', style: 'margin-bottom:8px' }, KINDS.map(([k, label]) => btn(label, () => { kind = k; open = ''; draw() }, kind === k ? 'on' : ''))),
+    h('input', { placeholder: '찾고 싶은 말', value: query, oninput: e => { query = e.target.value; paint() }, style: 'margin-bottom:8px' }), list];
+}
+async function load(e) {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const got = JSON.parse(await f.text()).docs; if (!got) throw new Error();
+    let n = 0;
+    for (const id in got) if (!S.edited[id]) { S.docs[id] = got[id]; n++ }   // 폰에서 고친 기록은 그대로 둠
+    if (store()) { alert(n + '건을 불러왔어 ♡'); draw() }
+  } catch (err) { alert('제가 드린 기록 파일을 골라 볼까?') }
+}
+async function save() {
+  const name = '미니승승_' + today() + '.json';
+  const file = new File([JSON.stringify({ docs: S.docs, edited: S.edited })], name, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }) } catch (e) {} return }
+  const a = h('a', { href: URL.createObjectURL(file), download: name }); document.body.append(a); a.click(); a.remove();
+}
+function draw() {
+  const views = { today: todayView, diary: diaryView, money: moneyView, body: bodyView, box: boxView };
+  document.getElementById('main').replaceChildren(h('h1', { textContent: '🌸 미니 승승월드' }), ...views[tab]());
+  document.querySelectorAll('textarea').forEach(grow);
+  document.getElementById('nav').replaceChildren(...TABS.map(([t, label]) => btn(label, () => { tab = t; draw(); scrollTo(0, 0) }, t === tab ? 'on' : '')));
+}
+draw();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js');
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+window.MINI = { state: () => S, go: t => { tab = t; draw() } };
+})();
+</script>
+</body></html>
